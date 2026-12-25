@@ -1,0 +1,7 @@
+{
+  "gas_warn": 400.0,
+  "gas_crit": 600.0,
+  "dist_warn": 50.0,
+  "dist_crit": 20.0,
+  "gas_unit": "ADC"
+}

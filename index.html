@@ -1,0 +1,1323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Remote Pipeline Safety Surveillance Station</title>
+  <style>
+    :root {
+      --bg: #070d19;
+      --panel: #10192b;
+      --panel-alt: #162238;
+      --border: #243451;
+      --text: #e6edf7;
+      --muted: #8ea3c4;
+      --ok: #10b981;
+      --ok-bg: rgba(16, 185, 129, 0.14);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --crit: #ef4444;
+      --crit-bg: rgba(239, 68, 68, 0.18);
+      --accent: #38bdf8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #111f38 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 20px 28px;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    body.siren-overlay::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      border: 8px solid rgba(239, 68, 68, 0.92);
+      box-shadow: inset 0 0 95px rgba(239, 68, 68, 0.52);
+      animation: vignettePulse 0.55s infinite alternate;
+      z-index: 90;
+    }
+
+    @keyframes vignettePulse {
+      from { opacity: 0.18; }
+      to { opacity: 1; }
+    }
+
+    @keyframes blinkRed {
+      0%, 100% { background: #7f1d1d; border-color: #ef4444; box-shadow: 0 0 28px rgba(239, 68, 68, 0.45); }
+      50% { background: #dc2626; border-color: #fecaca; box-shadow: 0 0 46px rgba(239, 68, 68, 0.95); }
+    }
+
+    @keyframes blinkCard {
+      0%, 100% { border-color: var(--crit); box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.35), 0 0 26px rgba(239, 68, 68, 0.35); }
+      50% { border-color: #fca5a5; box-shadow: 0 0 0 2px rgba(252, 165, 165, 0.85), 0 0 42px rgba(239, 68, 68, 0.78); }
+    }
+
+    @keyframes pulseAmber {
+      0%, 100% { border-color: rgba(245, 158, 11, 0.5); }
+      50% { border-color: rgba(251, 191, 36, 1); box-shadow: 0 0 18px rgba(245, 158, 11, 0.35); }
+    }
+
+    @keyframes dotBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.28; }
+    }
+
+    .container { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+    }
+
+    .brand h1 { font-size: 1.25rem; letter-spacing: 0.3px; font-weight: 700; }
+    .brand p { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+
+    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--muted);
+    }
+    .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+    .conn-pill.live { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.45); background: var(--ok-bg); }
+    .conn-pill.live .conn-dot { background: var(--ok); animation: dotBlink 1.3s infinite; }
+    .conn-pill.sim { color: #fde68a; border-color: rgba(245, 158, 11, 0.45); background: var(--warn-bg); }
+    .conn-pill.sim .conn-dot { background: var(--warn); animation: dotBlink 1.1s infinite; }
+
+    button, select, input {
+      font-family: inherit;
+      font-size: 0.84rem;
+      color: var(--text);
+    }
+
+    .btn {
+      cursor: pointer;
+      color: var(--text);
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 0.15s, border-color 0.15s, transform 0.08s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { background: #1e2f4c; border-color: #3c547d; }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-sound-on { background: #047857; border-color: #34d399; color: #fff; }
+    .btn-danger { background: #991b1b; border-color: #f87171; color: #fff; }
+    .btn-danger:hover { background: #b91c1c; }
+    .btn-warn { background: #92400e; border-color: #fbbf24; color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 0.78rem; }
+
+    .alert-banner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 13px 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(100, 116, 139, 0.35);
+      background: #141f33;
+      transition: all 0.2s;
+    }
+    .alert-banner.normal { background: var(--ok-bg); border-color: rgba(16, 185, 129, 0.45); }
+    .alert-banner.warning { background: var(--warn-bg); border-color: var(--warn); animation: pulseAmber 1.4s infinite; }
+    .alert-banner.critical { animation: blinkRed 0.6s infinite; color: #fff; }
+    .alert-title { font-weight: 800; font-size: 1.04rem; letter-spacing: 0.4px; }
+    .alert-sub { font-size: 0.84rem; opacity: 0.94; margin-top: 2px; }
+
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+    }
+    .control-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .control-label { font-size: 0.78rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+
+    select {
+      background: #0b1322;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 9px;
+      outline: none;
+    }
+
+    .sim-chips { display: none; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .sim-chips.visible { display: flex; }
+    .chip {
+      cursor: pointer;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: #0b1322;
+      color: var(--muted);
+    }
+    .chip.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 980px) {
+      .cards-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .card.state-warning { border-color: var(--warn); animation: pulseAmber 1.5s infinite; }
+    .card.state-critical { animation: blinkCard 0.6s infinite; }
+
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .card-title { font-size: 0.9rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    .card-subtitle { font-size: 0.75rem; color: #64748b; margin-top: 2px; }
+
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      background: #1e293b;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .badge.normal { background: var(--ok-bg); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .badge.warning { background: var(--warn-bg); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.5); }
+    .badge.critical { background: var(--crit-bg); color: #fecaca; border: 1px solid #ef4444; }
+
+    .metric-row { display: flex; align-items: baseline; gap: 8px; }
+    .metric-val { font-size: 2.55rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.05; }
+    .metric-unit { font-size: 0.95rem; color: var(--muted); font-weight: 600; }
+    .metric-extra { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+
+    .bar-wrap { position: relative; height: 14px; background: #0a1220; border: 1px solid var(--border); border-radius: 999px; overflow: visible; margin-top: 6px; }
+    .bar-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--ok); transition: width 0.25s ease, background 0.2s; }
+    .bar-tick {
+      position: absolute;
+      top: -4px;
+      bottom: -4px;
+      width: 2px;
+      background: #fff;
+      opacity: 0.75;
+    }
+    .bar-tick.warn { background: var(--warn); }
+    .bar-tick.crit { background: var(--crit); }
+
+    .thr-summary { display: flex; justify-content: space-between; font-size: 0.77rem; color: var(--muted); margin-top: 4px; }
+    .thr-summary strong { color: var(--text); }
+
+    .legend-list { display: flex; flex-direction: column; gap: 8px; font-size: 0.81rem; }
+    .legend-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; background: #0c1424; border: 1px solid #1d2c47; }
+    .legend-left { display: flex; align-items: center; gap: 8px; }
+    .swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .swatch.ok { background: var(--ok); }
+    .swatch.warn { background: var(--warn); }
+    .swatch.crit { background: var(--crit); animation: dotBlink 0.6s infinite; }
+
+    .response-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .resp-box { background: #0c1424; border: 1px solid #1d2c47; border-radius: 8px; padding: 8px 10px; }
+    .resp-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
+    .resp-val { font-size: 0.83rem; font-weight: 700; margin-top: 3px; color: #6ee7b7; }
+    .resp-val.warn { color: #fbbf24; }
+    .resp-val.crit { color: #f87171; }
+
+    .lower-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 980px) {
+      .lower-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .panel-head h2 { font-size: 0.94rem; font-weight: 700; }
+    .chart-legend { display: flex; gap: 14px; font-size: 0.76rem; color: var(--muted); }
+    .chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .line-key { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+
+    canvas { width: 100%; height: 245px; display: block; background: #0a1220; border: 1px solid #1d2c47; border-radius: 10px; }
+
+    .table-wrap { max-height: 245px; overflow-y: auto; border: 1px solid #1d2c47; border-radius: 10px; background: #0a1220; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.79rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #162238; }
+    th { position: sticky; top: 0; background: #10192b; color: var(--muted); font-weight: 600; text-transform: uppercase; font-size: 0.71rem; letter-spacing: 0.4px; }
+    td.sev-CRITICAL { color: #f87171; font-weight: 700; }
+    td.sev-WARNING { color: #fbbf24; font-weight: 700; }
+    td.sev-NORMAL { color: #34d399; font-weight: 600; }
+
+    .footer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      background: #0a1220;
+      border: 1px solid var(--border);
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.77rem;
+      color: var(--muted);
+    }
+    .footer-bar .rx { color: #7dd3fc; }
+    .footer-bar .err { color: #fca5a5; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 7, 18, 0.75);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 200;
+      backdrop-filter: blur(3px);
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 480px;
+      background: var(--panel);
+      border: 1px solid #354c73;
+      border-radius: 16px;
+      padding: 20px 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .modal h3 { font-size: 1.08rem; margin-bottom: 4px; }
+    .modal p.desc { font-size: 0.8rem; color: var(--muted); margin-bottom: 14px; }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .field input, .field select {
+      background: #09111f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent); }
+    .field input:disabled { opacity: 0.42; cursor: not-allowed; }
+
+    .modal-error { color: #fca5a5; font-size: 0.8rem; margin-top: 10px; min-height: 18px; }
+    .modal-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>Remote Pipeline Safety Surveillance Station</h1>
+        <p>STM32 NUCLEO-F103RB &bull; MQ-2 Smoke/Gas Sensor &bull; HC-SR04 Ultrasonic Proximity Monitor</p>
+      </div>
+      <div class="header-actions">
+        <span class="conn-pill" id="connPill"><span class="conn-dot"></span><span id="connText">Disconnected</span></span>
+        <button class="btn" id="btnSound" type="button">Enable Alarm Sound</button>
+        <button class="btn btn-primary" id="btnThresholds" type="button">Set Thresholds</button>
+        <a class="btn" href="/api/export_csv">Export CSV</a>
+      </div>
+    </header>
+
+    <div class="alert-banner" id="alertBanner">
+      <div>
+        <div class="alert-title" id="alertTitle">WAITING FOR SENSOR DATA</div>
+        <div class="alert-sub" id="alertSub">Plug in the STM32 board over USB or enable Simulation Mode to test alarms.</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-danger" id="btnAck" type="button" style="display:none;">Acknowledge &amp; Silence</button>
+      </div>
+    </div>
+
+    <div class="control-bar">
+      <div class="control-group">
+        <span class="control-label">Serial</span>
+        <select id="portSelect" title="Select COM Port">
+          <option value="AUTO">AUTO (Detect STM32)</option>
+        </select>
+        <select id="baudSelect" title="Select Baud Rate">
+          <option value="115200" selected>115200</option>
+          <option value="9600">9600</option>
+          <option value="57600">57600</option>
+          <option value="38400">38400</option>
+        </select>
+        <button class="btn btn-sm" id="btnRefreshPorts" type="button">Refresh</button>
+        <button class="btn btn-sm btn-primary" id="btnConnect" type="button">Connect</button>
+        <button class="btn btn-sm" id="btnDisconnect" type="button">Disconnect</button>
+      </div>
+
+      <div class="control-group">
+        <button class="btn btn-sm btn-warn" id="btnSimToggle" type="button">Simulation: OFF</button>
+        <div class="sim-chips" id="simChips">
+          <button class="chip active" data-sc="auto">Auto</button>
+          <button class="chip" data-sc="normal">Normal</button>
+          <button class="chip" data-sc="gas_warn">Gas Warn</button>
+          <button class="chip" data-sc="gas_crit">Gas / Smoke</button>
+          <button class="chip" data-sc="dist_crit">Intrusion</button>
+          <button class="chip" data-sc="both_crit">Both</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="cards-grid">
+      <!-- MQ-2 Gas Card -->
+      <section class="card" id="gasCard">
+        <div>
+          <div class="card-head">
+            <div>
+              <div class="card-title">MQ-2 Gas / Smoke Sensor</div>
+              <div class="card-subtitle">Hydrocarbon, LPG &amp; smoke detection</div>
+            </div>
+            <span class="badge" id="gasBadge">OFFLINE</span>
+          </div>
+          <div class="metric-row" style="margin-top:14px;">
+            <span class="metric-val" id="gasVal">--</span>
+            <span class="metric-unit" id="gasUnitLabel">DO</span>
+          </div>
+          <div class="metric-extra" id="gasExtra">No reading yet</div>
+        </div>
+        <div>
+          <div class="bar-wrap">
+            <div class="bar-fill" id="gasBar"></div>
+            <div class="bar-tick warn" id="gasWarnTick" title="Warning Threshold"></div>
+            <div class="bar-tick crit" id="gasCritTick" title="Critical Threshold"></div>
+          </div>
+          <div class="thr-summary">
+            <span id="gasWarnWrap">Mode: <strong id="gasWarnText">Digital DO</strong></span>
+            <span id="gasCritWrap">Trigger: <strong id="gasCritText">Smoke / Gas</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- HC-SR04 Ultrasonic Card -->
+      <section class="card" id="distCard">
+        <div>
+          <div class="card-head">
+            <div>
+              <div class="card-title">HC-SR04 Ultrasonic Sensor</div>
+              <div class="card-subtitle">Pipeline perimeter proximity monitor</div>
+            </div>
+            <span class="badge" id="distBadge">OFFLINE</span>
+          </div>
+          <div class="metric-row" style="margin-top:14px;">
+            <span class="metric-val" id="distVal">--</span>
+            <span class="metric-unit">cm</span>
+          </div>
+          <div class="metric-extra" id="distExtra">Closer objects raise alert level</div>
+        </div>
+        <div>
+          <div class="bar-wrap">
+            <div class="bar-fill" id="distBar"></div>
+            <div class="bar-tick warn" id="distWarnTick" title="Warning Distance"></div>
+            <div class="bar-tick crit" id="distCritTick" title="Critical Distance"></div>
+          </div>
+          <div class="thr-summary">
+            <span>Warn &le; <strong id="distWarnText">50 cm</strong></span>
+            <span>Critical &le; <strong id="distCritText">20 cm</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Alert Key & Automated Safety Response -->
+      <section class="card">
+        <div>
+          <div class="card-head">
+            <div>
+              <div class="card-title">Alert Key &amp; Safety Response</div>
+              <div class="card-subtitle">Automated escalation rules</div>
+            </div>
+            <div style="display:flex; gap:5px;">
+              <button class="btn btn-sm" id="btnTestBuzz" type="button" title="Preview Proximity Buzzer">Test Buzz</button>
+              <button class="btn btn-sm" id="btnTestSiren" type="button" title="Preview Gas Leak Siren">Test Siren</button>
+            </div>
+          </div>
+
+          <div class="legend-list" style="margin-top:12px;">
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch ok"></span>Normal</span>
+              <span style="color:var(--muted); font-size:0.75rem;">Silent &bull; Monitoring</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch warn"></span>Warning (Proximity)</span>
+              <span style="color:#fbbf24; font-size:0.75rem;">Double beep &bull; Inspect</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-left"><span class="swatch crit"></span>Critical Smoke / Intrusion</span>
+              <span style="color:#fca5a5; font-size:0.75rem;">Latched Blink + Loud Siren</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="response-grid">
+          <div class="resp-box">
+            <div class="resp-label">Isolation Valve</div>
+            <div class="resp-val" id="respValve">OFFLINE</div>
+          </div>
+          <div class="resp-box">
+            <div class="resp-label">Local Alarm</div>
+            <div class="resp-val" id="respAlarm">OFFLINE</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="lower-grid">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Live Sensor Telemetry</h2>
+          <div class="chart-legend">
+            <span><i class="line-key" style="background:#f59e0b;"></i>MQ-2 Gas (left)</span>
+            <span><i class="line-key" style="background:#38bdf8;"></i>Distance cm (right)</span>
+          </div>
+        </div>
+        <canvas id="telemetryChart"></canvas>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Incident &amp; Alert Log</h2>
+          <button class="btn btn-sm" id="btnClearLog" type="button">Clear Log</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Source</th>
+                <th>Level</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="eventBody">
+              <tr><td colspan="4" style="color:var(--muted); text-align:center;">No events recorded yet</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="footer-bar">
+      <span>Last Update: <strong id="lastTs">--:--:--</strong></span>
+      <span class="rx" id="rawLine">RX: --</span>
+      <span class="err" id="errText"></span>
+    </div>
+  </div>
+
+  <!-- Threshold Configuration Dialog -->
+  <div class="modal-backdrop" id="thresholdModal" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
+    <div class="modal">
+      <h3 id="modalHeading">Sensor Threshold Settings</h3>
+      <p class="desc">Use <strong>Digital DO</strong> when MQ-2 DO is wired to PA10 (no resistors). Settings save to <code>thresholds.json</code>.</p>
+      <div class="form-grid">
+        <div class="field full">
+          <label for="inGasUnit">MQ-2 Gas Sensor Mode</label>
+          <select id="inGasUnit">
+            <option value="DIGITAL">Digital DO (0 = Clear, 1 = Smoke/Gas Detected)</option>
+            <option value="ADC">Raw 12-bit ADC (0 &ndash; 4095, requires divider)</option>
+            <option value="ppm">PPM (if calibrated on STM32)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="inGasWarn">MQ-2 Warning (&ge;)</label>
+          <input type="number" step="any" min="0" id="inGasWarn" />
+        </div>
+        <div class="field">
+          <label for="inGasCrit">MQ-2 Critical Leak (&ge;)</label>
+          <input type="number" step="any" min="1" id="inGasCrit" />
+        </div>
+        <div class="field">
+          <label for="inDistWarn">HC-SR04 Warning Distance (cm &le;)</label>
+          <input type="number" step="any" min="1" id="inDistWarn" />
+        </div>
+        <div class="field">
+          <label for="inDistCrit">HC-SR04 Critical Intrusion (cm &le;)</label>
+          <input type="number" step="any" min="1" id="inDistCrit" />
+        </div>
+      </div>
+      <div class="modal-error" id="modalError"></div>
+      <div class="modal-actions">
+        <button class="btn btn-sm" id="btnResetDefaults" type="button">Reset Defaults</button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn" id="btnCancelModal" type="button">Cancel</button>
+          <button class="btn btn-primary" id="btnSaveThresholds" type="button">Save Thresholds</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---- Sound Engine (Web Audio API — works offline, boosted loudness) ----
+    let audioCtx = null;
+    let soundEnabled = false;
+    let currentAlarmPattern = "NONE";
+    let alarmTimer = null;
+    let burstTimers = [];
+    let sirenToggle = false;
+
+    function ensureAudioReady() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) audioCtx = new AudioContextClass();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        return audioCtx.resume();
+      }
+      return Promise.resolve();
+    }
+
+    function playTone(freq, durationMs, type = "square", volume = 0.28) {
+      ensureAudioReady().then(() => {
+        if (!audioCtx || audioCtx.state !== "running") return;
+        const gainVal = Math.max(0.01, Math.min(0.48, volume));
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        const now = audioCtx.currentTime;
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + durationMs / 1000);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + durationMs / 1000 + 0.025);
+      });
+    }
+
+    function stopAlarmLoop() {
+      if (alarmTimer) {
+        clearInterval(alarmTimer);
+        alarmTimer = null;
+      }
+      burstTimers.forEach((id) => clearTimeout(id));
+      burstTimers = [];
+      currentAlarmPattern = "NONE";
+    }
+
+    function setAlarmPattern(pattern) {
+      if (pattern === currentAlarmPattern) return;
+      stopAlarmLoop();
+      currentAlarmPattern = pattern;
+      if (pattern === "NONE" || !soundEnabled) return;
+
+      if (pattern === "GAS_SIREN") {
+        const step = () => {
+          sirenToggle = !sirenToggle;
+          playTone(sirenToggle ? 940 : 580, 255, "sawtooth", 0.42);
+        };
+        step();
+        alarmTimer = setInterval(step, 280);
+      } else if (pattern === "PROX_BUZZ") {
+        const burst = () => {
+          playTone(1250, 115, "square", 0.28);
+          burstTimers.push(setTimeout(() => playTone(1250, 115, "square", 0.28), 160));
+          burstTimers.push(setTimeout(() => playTone(1250, 115, "square", 0.28), 320));
+        };
+        burst();
+        alarmTimer = setInterval(burst, 950);
+      } else if (pattern === "WARN_BEEP") {
+        const chirp = () => {
+          playTone(720, 130, "triangle", 0.22);
+          burstTimers.push(setTimeout(() => playTone(720, 130, "triangle", 0.22), 195));
+        };
+        chirp();
+        alarmTimer = setInterval(chirp, 2600);
+      }
+    }
+
+    // ---- UI State ----
+    let currentThresholds = {
+      gas_warn: 0.5,
+      gas_crit: 1.0,
+      dist_warn: 50,
+      dist_crit: 20,
+      gas_unit: "DIGITAL",
+    };
+    let ackedSignature = null;
+    let currentSignature = "OFFLINE|OFFLINE";
+    let gasLatched = false;
+    let lastRawGasLevel = "OFFLINE";
+    let simMode = false;
+    let lastHistory = [];
+    let pollInFlight = false;
+
+    const el = (id) => document.getElementById(id);
+
+    function clamp(v, min, max) {
+      return Math.max(min, Math.min(max, v));
+    }
+
+    function setBadge(node, level) {
+      node.textContent = level;
+      node.className = "badge " + level.toLowerCase();
+    }
+
+    function updateSoundButton() {
+      const btn = el("btnSound");
+      if (soundEnabled) {
+        btn.textContent = "Alarm Sound: ON (Mute)";
+        btn.className = "btn btn-sound-on";
+      } else {
+        btn.textContent = "Enable Alarm Sound";
+        btn.className = "btn";
+      }
+    }
+
+    function syncThresholdFields() {
+      const unit = el("inGasUnit").value;
+      const isDigital = unit === "DIGITAL";
+      el("inGasWarn").disabled = isDigital;
+      el("inGasCrit").disabled = isDigital;
+      if (!isDigital && Number(el("inGasCrit").value) <= 1) {
+        el("inGasWarn").value = 1200;
+        el("inGasCrit").value = 2200;
+      }
+    }
+
+    // ---- Live Canvas Chart ----
+    function drawChart(history, thr) {
+      const canvas = el("telemetryChart");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(rect.width, 300);
+      const height = Math.max(rect.height, 200);
+      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const pad = { top: 18, right: 44, bottom: 26, left: 48 };
+      const cw = width - pad.left - pad.right;
+      const ch = height - pad.top - pad.bottom;
+
+      const isDigital = thr.gas_unit === "DIGITAL";
+      const gasMax = isDigital
+        ? 1.2
+        : thr.gas_unit === "ADC"
+          ? Math.max(4095, thr.gas_crit * 1.2)
+          : Math.max(thr.gas_crit * 1.5, ...history.map((h) => h.gas || 0), 500);
+      const distMax = Math.max(thr.dist_warn * 2.2, 120, ...history.map((h) => h.dist || 0));
+
+      ctx.strokeStyle = "#1d2c47";
+      ctx.lineWidth = 1;
+      ctx.font = "11px Segoe UI, sans-serif";
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.top + (ch * i) / 4;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(width - pad.right, y);
+        ctx.stroke();
+
+        const gVal = Math.round(gasMax * (1 - i / 4));
+        ctx.fillStyle = "#f59e0b";
+        ctx.textAlign = "right";
+        const gText = isDigital ? (i === 0 ? "GAS" : i === 4 ? "OK" : "") : String(gVal);
+        ctx.fillText(gText, pad.left - 6, y + 4);
+
+        const dVal = Math.round(distMax * (1 - i / 4));
+        ctx.fillStyle = "#38bdf8";
+        ctx.textAlign = "left";
+        ctx.fillText(dVal + "cm", width - pad.right + 5, y + 4);
+      }
+
+      const drawDash = (yVal, color, label) => {
+        if (yVal < pad.top || yVal > pad.top + ch) return;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, yVal);
+        ctx.lineTo(width - pad.right, yVal);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = color;
+        ctx.textAlign = "left";
+        ctx.fillText(label, pad.left + 6, yVal - 4);
+      };
+
+      drawDash(
+        pad.top + ch * (1 - thr.gas_crit / gasMax),
+        "rgba(239, 68, 68, 0.85)",
+        isDigital ? "Smoke / Gas Trigger" : "Gas Crit"
+      );
+      drawDash(
+        pad.top + ch * (1 - thr.dist_crit / distMax),
+        "rgba(56, 189, 248, 0.55)",
+        "Prox Crit"
+      );
+
+      if (!history.length) {
+        ctx.fillStyle = "#64748b";
+        ctx.textAlign = "center";
+        ctx.fillText("Waiting for incoming telemetry...", width / 2, height / 2);
+        return;
+      }
+
+      const xFor = (idx) => history.length === 1
+        ? pad.left + cw / 2
+        : pad.left + (cw * idx) / (history.length - 1);
+
+      // MQ-2 Gas Line (stepped waveform in DIGITAL mode)
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      let started = false;
+      let prevY = 0;
+      history.forEach((h, i) => {
+        if (h.gas === null || h.gas === undefined) return;
+        const x = xFor(i);
+        const yVal = isDigital ? (h.gas >= 1 ? 1.0 : 0.0) : h.gas;
+        const y = pad.top + ch * (1 - clamp(yVal / gasMax, 0, 1));
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          if (isDigital) ctx.lineTo(x, prevY);
+          ctx.lineTo(x, y);
+        }
+        prevY = y;
+      });
+      ctx.stroke();
+
+      // Distance Line
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      started = false;
+      history.forEach((h, i) => {
+        if (h.dist === null || h.dist === undefined) return;
+        const x = xFor(i);
+        const y = pad.top + ch * (1 - clamp(h.dist / distMax, 0, 1));
+        if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+      });
+      ctx.stroke();
+
+      ctx.fillStyle = "#8ea3c4";
+      ctx.textAlign = "left";
+      ctx.fillText(history[0].ts, pad.left, height - 7);
+      ctx.textAlign = "right";
+      ctx.fillText(history[history.length - 1].ts, width - pad.right, height - 7);
+    }
+
+    // ---- Render Loop ----
+    function renderData(d) {
+      currentThresholds = d.thresholds;
+      lastHistory = d.history || [];
+      simMode = d.sim_mode;
+
+      const pill = el("connPill");
+      const connText = el("connText");
+      if (d.sim_mode) {
+        pill.className = "conn-pill sim";
+        connText.textContent = "Simulation Mode";
+      } else if (d.connected) {
+        pill.className = "conn-pill live";
+        connText.textContent = `Connected: ${d.port} @ ${d.baud}`;
+      } else {
+        pill.className = "conn-pill";
+        connText.textContent = "Disconnected";
+      }
+
+      el("btnSimToggle").textContent = d.sim_mode ? "Simulation: ON" : "Simulation: OFF";
+      el("btnSimToggle").className = d.sim_mode ? "btn btn-sm btn-sound-on" : "btn btn-sm btn-warn";
+      el("simChips").className = d.sim_mode ? "sim-chips visible" : "sim-chips";
+      document.querySelectorAll("#simChips .chip").forEach((c) => {
+        c.classList.toggle("active", c.dataset.sc === d.sim_scenario);
+      });
+
+      const thr = d.thresholds;
+      const unit = thr.gas_unit;
+
+      // Latch critical gas/smoke alerts on rising edge so brief puffs keep alarming
+      if (d.gas_level === "CRITICAL" && lastRawGasLevel !== "CRITICAL") {
+        gasLatched = true;
+        ackedSignature = null;
+      }
+      lastRawGasLevel = d.gas_level;
+
+      const effectiveGasLevel = (d.gas_level === "CRITICAL" || gasLatched) ? "CRITICAL" : d.gas_level;
+      const effectiveOverall = (effectiveGasLevel === "CRITICAL" || d.dist_level === "CRITICAL")
+        ? "CRITICAL"
+        : d.overall_level;
+
+      // MQ-2 Gas Card
+      if (unit === "DIGITAL") {
+        el("gasUnitLabel").textContent = "DO";
+        el("gasWarnWrap").innerHTML = 'Mode: <strong id="gasWarnText">Digital DO</strong>';
+        el("gasCritWrap").innerHTML = 'Trigger: <strong id="gasCritText">Smoke / Gas</strong>';
+        el("gasWarnTick").style.display = "none";
+        el("gasCritTick").style.display = "none";
+        setBadge(el("gasBadge"), effectiveGasLevel);
+        el("gasCard").className = "card" + (effectiveGasLevel === "CRITICAL" ? " state-critical" : "");
+        if (d.gas !== null && d.gas !== undefined) {
+          const active = effectiveGasLevel === "CRITICAL";
+          el("gasVal").textContent = active ? "DETECTED" : "CLEAR";
+          el("gasVal").style.fontSize = "2.1rem";
+          el("gasExtra").textContent = active
+            ? (d.gas_level === "CRITICAL"
+                ? "DANGER: Smoke / gas actively detected!"
+                : "ALARM LATCHED — air cleared; click Acknowledge to reset.")
+            : "Air clean — monitoring MQ-2 DO (PA10)";
+          el("gasBar").style.width = active ? "100%" : "8%";
+          el("gasBar").style.background = active ? "#ef4444" : "#10b981";
+        } else {
+          el("gasVal").textContent = "--";
+          el("gasVal").style.fontSize = "2.55rem";
+          el("gasExtra").textContent = "Waiting for MQ-2 data";
+          el("gasBar").style.width = "0%";
+        }
+      } else {
+        el("gasVal").style.fontSize = "2.55rem";
+        el("gasWarnTick").style.display = "block";
+        el("gasCritTick").style.display = "block";
+        el("gasUnitLabel").textContent = unit;
+        el("gasWarnWrap").innerHTML = 'Warn: <strong id="gasWarnText"></strong>';
+        el("gasCritWrap").innerHTML = 'Critical Siren: <strong id="gasCritText"></strong>';
+        el("gasWarnText").textContent = `${thr.gas_warn} ${unit}`;
+        el("gasCritText").textContent = `${thr.gas_crit} ${unit}`;
+        setBadge(el("gasBadge"), effectiveGasLevel);
+        el("gasCard").className = "card" + (
+          effectiveGasLevel === "CRITICAL"
+            ? " state-critical"
+            : effectiveGasLevel === "WARNING"
+              ? " state-warning"
+              : ""
+        );
+        const gasScale = unit === "ADC" ? Math.max(4095, thr.gas_crit * 1.2) : Math.max(thr.gas_crit * 1.4, 500);
+        el("gasWarnTick").style.left = clamp((thr.gas_warn / gasScale) * 100, 0, 100) + "%";
+        el("gasCritTick").style.left = clamp((thr.gas_crit / gasScale) * 100, 0, 100) + "%";
+        if (d.gas !== null && d.gas !== undefined) {
+          el("gasVal").textContent = Number(d.gas).toFixed(0);
+          el("gasExtra").textContent = unit === "ADC"
+            ? clamp((d.gas / 4095) * 100, 0, 100).toFixed(1) + "% of 12-bit scale"
+            : `Live ${unit} concentration`;
+          el("gasBar").style.width = clamp((d.gas / gasScale) * 100, 0, 100) + "%";
+          el("gasBar").style.background =
+            effectiveGasLevel === "CRITICAL"
+              ? "#ef4444"
+              : effectiveGasLevel === "WARNING"
+                ? "#f59e0b"
+                : "#10b981";
+        } else {
+          el("gasVal").textContent = "--";
+          el("gasExtra").textContent = "Waiting for MQ-2 data";
+          el("gasBar").style.width = "0%";
+        }
+      }
+
+      // HC-SR04 Card
+      el("distWarnText").textContent = `${thr.dist_warn} cm`;
+      el("distCritText").textContent = `${thr.dist_crit} cm`;
+      setBadge(el("distBadge"), d.dist_level);
+      el("distCard").className = "card" + (
+        d.dist_level === "CRITICAL"
+          ? " state-critical"
+          : d.dist_level === "WARNING"
+            ? " state-warning"
+            : ""
+      );
+
+      const distScale = Math.max(thr.dist_warn * 2.2, 120);
+      el("distWarnTick").style.left = clamp((1 - thr.dist_warn / distScale) * 100, 0, 100) + "%";
+      el("distCritTick").style.left = clamp((1 - thr.dist_crit / distScale) * 100, 0, 100) + "%";
+
+      if (d.dist !== null && d.dist !== undefined) {
+        el("distVal").textContent = Number(d.dist).toFixed(1);
+        el("distExtra").textContent = d.dist <= 0
+          ? "No echo / out of range"
+          : d.dist_level === "CRITICAL"
+            ? "Object inside critical perimeter!"
+            : d.dist_level === "WARNING"
+              ? "Object approaching pipeline zone"
+              : "Perimeter clear";
+        const proxFill = d.dist <= 0 ? 0 : clamp((1 - d.dist / distScale) * 100, 0, 100);
+        el("distBar").style.width = proxFill + "%";
+        el("distBar").style.background =
+          d.dist_level === "CRITICAL"
+            ? "#ef4444"
+            : d.dist_level === "WARNING"
+              ? "#f59e0b"
+              : "#10b981";
+      } else {
+        el("distVal").textContent = "--";
+        el("distExtra").textContent = "Waiting for HC-SR04 data";
+        el("distBar").style.width = "0%";
+      }
+
+      // Overall Banner & Automated Response
+      const banner = el("alertBanner");
+      const title = el("alertTitle");
+      const sub = el("alertSub");
+      const ackBtn = el("btnAck");
+      const valve = el("respValve");
+      const alarm = el("respAlarm");
+
+      currentSignature = `${effectiveGasLevel}|${d.dist_level}`;
+      if (effectiveOverall === "NORMAL" || effectiveOverall === "OFFLINE") {
+        ackedSignature = null;
+      }
+      const isAcked = ackedSignature === currentSignature;
+
+      if (effectiveOverall === "CRITICAL") {
+        banner.className = "alert-banner critical";
+        const msgs = [];
+        if (effectiveGasLevel === "CRITICAL") {
+          msgs.push(unit === "DIGITAL" ? "SMOKE / GAS DETECTED!" : `GAS LEAK (${d.gas} ${unit})`);
+        }
+        if (d.dist_level === "CRITICAL") {
+          msgs.push(`INTRUSION (${d.dist} cm)`);
+        }
+        title.textContent = "CRITICAL ALERT: " + msgs.join(" + ");
+        sub.textContent = effectiveGasLevel === "CRITICAL"
+          ? (d.gas_level === "CRITICAL"
+              ? "DANGER! Smoke/gas detected — evacuate area, isolate pipeline valve, and inspect immediately."
+              : "ALARM LATCHED! Smoke/gas was detected and cleared — click Acknowledge & Silence after verifying safety.")
+          : "Unauthorized proximity detected near pipeline asset.";
+        ackBtn.style.display = isAcked ? "none" : "inline-flex";
+        valve.textContent = effectiveGasLevel === "CRITICAL" ? "CLOSE VALVE NOW" : "MONITOR / LOCK";
+        valve.className = "resp-val crit";
+        alarm.textContent = isAcked
+          ? "SILENCED (ACK)"
+          : (effectiveGasLevel === "CRITICAL" ? "SIREN ACTIVE" : "BUZZER ACTIVE");
+        alarm.className = isAcked ? "resp-val warn" : "resp-val crit";
+      } else if (effectiveOverall === "WARNING") {
+        banner.className = "alert-banner warning";
+        const msgs = [];
+        if (effectiveGasLevel === "WARNING") msgs.push(`Elevated gas (${d.gas} ${unit})`);
+        if (d.dist_level === "WARNING") msgs.push(`Approaching object (${d.dist} cm)`);
+        title.textContent = "WARNING: " + msgs.join(" | ");
+        sub.textContent = "Monitor sensor trend and prepare maintenance inspection.";
+        ackBtn.style.display = isAcked ? "none" : "inline-flex";
+        valve.textContent = "STANDBY";
+        valve.className = "resp-val warn";
+        alarm.textContent = isAcked ? "SILENCED (ACK)" : "CHIRP WARNING";
+        alarm.className = "resp-val warn";
+      } else if (effectiveOverall === "NORMAL") {
+        banner.className = "alert-banner normal";
+        title.textContent = "SYSTEM NORMAL — PIPELINE SECURE";
+        sub.textContent = "All sensor readings are within configured safety thresholds.";
+        ackBtn.style.display = "none";
+        valve.textContent = "OPEN / SAFE";
+        valve.className = "resp-val";
+        alarm.textContent = "STANDBY";
+        alarm.className = "resp-val";
+      } else {
+        banner.className = "alert-banner";
+        title.textContent = "WAITING FOR SENSOR DATA";
+        sub.textContent = d.error || "Plug in NUCLEO-F103RB over USB or click Simulation: OFF to demo.";
+        ackBtn.style.display = "none";
+        valve.textContent = "OFFLINE";
+        valve.className = "resp-val";
+        alarm.textContent = "OFFLINE";
+        alarm.className = "resp-val";
+      }
+
+      const showOverlay = effectiveOverall === "CRITICAL" && !isAcked;
+      document.body.classList.toggle("siren-overlay", showOverlay);
+
+      let desiredPattern = "NONE";
+      if (soundEnabled && !isAcked) {
+        if (effectiveGasLevel === "CRITICAL") desiredPattern = "GAS_SIREN";
+        else if (d.dist_level === "CRITICAL") desiredPattern = "PROX_BUZZ";
+        else if (effectiveOverall === "WARNING") desiredPattern = "WARN_BEEP";
+      }
+      setAlarmPattern(desiredPattern);
+
+      const tbody = el("eventBody");
+      tbody.innerHTML = "";
+      if (!d.events || !d.events.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 4;
+        td.style.textAlign = "center";
+        td.style.color = "#8ea3c4";
+        td.textContent = "No events recorded yet";
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      } else {
+        d.events.forEach((ev) => {
+          const tr = document.createElement("tr");
+          const tdTime = document.createElement("td");
+          tdTime.textContent = (ev.ts || "").split(" ").pop() || ev.ts;
+          const tdSrc = document.createElement("td");
+          tdSrc.textContent = ev.source;
+          const tdSev = document.createElement("td");
+          tdSev.textContent = ev.severity;
+          tdSev.className = "sev-" + ev.severity;
+          const tdMsg = document.createElement("td");
+          tdMsg.textContent = ev.message;
+          tr.append(tdTime, tdSrc, tdSev, tdMsg);
+          tbody.appendChild(tr);
+        });
+      }
+
+      el("lastTs").textContent = d.ts || "--:--:--";
+      el("rawLine").textContent = "RX: " + (d.raw || "--");
+      el("errText").textContent = d.error || "";
+
+      drawChart(lastHistory, thr);
+    }
+
+    async function pollData() {
+      if (pollInFlight) return;
+      pollInFlight = true;
+      try {
+        const res = await fetch("/api/data");
+        if (res.ok) {
+          const data = await res.json();
+          renderData(data);
+        }
+      } catch (err) {
+        el("errText").textContent = "Backend unreachable — check VS Code terminal.";
+      } finally {
+        pollInFlight = false;
+      }
+    }
+
+    async function refreshPorts() {
+      try {
+        const res = await fetch("/api/ports");
+        const data = await res.json();
+        const select = el("portSelect");
+        const prev = select.value;
+        select.innerHTML = '<option value="AUTO">AUTO (Detect STM32)</option>';
+        (data.ports || []).forEach((p) => {
+          const opt = document.createElement("option");
+          opt.value = p.device;
+          opt.textContent = `${p.device} — ${p.description}`;
+          select.appendChild(opt);
+        });
+        if ([...select.options].some((o) => o.value === prev)) select.value = prev;
+      } catch (_) {}
+    }
+
+    // ---- Modal Logic ----
+    function openThresholdModal() {
+      el("inGasUnit").value = currentThresholds.gas_unit || "DIGITAL";
+      el("inGasWarn").value = currentThresholds.gas_warn;
+      el("inGasCrit").value = currentThresholds.gas_crit;
+      el("inDistWarn").value = currentThresholds.dist_warn;
+      el("inDistCrit").value = currentThresholds.dist_crit;
+      syncThresholdFields();
+      el("modalError").textContent = "";
+      el("thresholdModal").classList.add("open");
+    }
+
+    function closeThresholdModal() {
+      el("thresholdModal").classList.remove("open");
+    }
+
+    // ---- Event Wiring ----
+    el("btnSound").addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      updateSoundButton();
+      if (!soundEnabled) {
+        stopAlarmLoop();
+      } else {
+        playTone(660, 100, "triangle", 0.22);
+      }
+      pollData();
+    });
+
+    el("btnTestBuzz").addEventListener("click", () => {
+      playTone(1250, 120, "square", 0.28);
+      setTimeout(() => playTone(1250, 120, "square", 0.28), 160);
+      setTimeout(() => playTone(1250, 120, "square", 0.28), 320);
+    });
+
+    el("btnTestSiren").addEventListener("click", () => {
+      playTone(940, 260, "sawtooth", 0.42);
+      setTimeout(() => playTone(580, 260, "sawtooth", 0.42), 270);
+      setTimeout(() => playTone(940, 260, "sawtooth", 0.42), 540);
+    });
+
+    el("btnAck").addEventListener("click", async () => {
+      gasLatched = false;
+      ackedSignature = currentSignature;
+      stopAlarmLoop();
+      document.body.classList.remove("siren-overlay");
+      await fetch("/api/acknowledge", { method: "POST" });
+      pollData();
+    });
+
+    el("btnRefreshPorts").addEventListener("click", refreshPorts);
+
+    el("btnConnect").addEventListener("click", async () => {
+      await fetch("/api/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          port: el("portSelect").value,
+          baud: Number(el("baudSelect").value),
+        }),
+      });
+      pollData();
+    });
+
+    el("btnDisconnect").addEventListener("click", async () => {
+      await fetch("/api/disconnect", { method: "POST" });
+      pollData();
+    });
+
+    el("btnSimToggle").addEventListener("click", async () => {
+      await fetch("/api/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !simMode }),
+      });
+      pollData();
+    });
+
+    document.querySelectorAll("#simChips .chip").forEach((chip) => {
+      chip.addEventListener("click", async () => {
+        await fetch("/api/simulate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: true, scenario: chip.dataset.sc }),
+        });
+        pollData();
+      });
+    });
+
+    el("btnClearLog").addEventListener("click", async () => {
+      await fetch("/api/events/clear", { method: "POST" });
+      pollData();
+    });
+
+    el("inGasUnit").addEventListener("change", syncThresholdFields);
+    el("btnThresholds").addEventListener("click", openThresholdModal);
+    el("btnCancelModal").addEventListener("click", closeThresholdModal);
+    el("thresholdModal").addEventListener("click", (e) => {
+      if (e.target === el("thresholdModal")) closeThresholdModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeThresholdModal();
+    });
+
+    el("btnResetDefaults").addEventListener("click", () => {
+      el("inGasUnit").value = "DIGITAL";
+      el("inGasWarn").value = 0.5;
+      el("inGasCrit").value = 1;
+      el("inDistWarn").value = 50;
+      el("inDistCrit").value = 20;
+      syncThresholdFields();
+      el("modalError").textContent = "";
+    });
+
+    el("btnSaveThresholds").addEventListener("click", async () => {
+      const payload = {
+        gas_unit: el("inGasUnit").value,
+        gas_warn: Number(el("inGasWarn").value),
+        gas_crit: Number(el("inGasCrit").value),
+        dist_warn: Number(el("inDistWarn").value),
+        dist_crit: Number(el("inDistCrit").value),
+      };
+      if (payload.gas_unit === "DIGITAL") {
+        payload.gas_warn = 0.5;
+        payload.gas_crit = 1;
+      } else if (
+        Number.isNaN(payload.gas_warn) ||
+        Number.isNaN(payload.gas_crit) ||
+        payload.gas_crit <= payload.gas_warn
+      ) {
+        el("modalError").textContent = "MQ-2 Warning must be lower than Critical Leak.";
+        return;
+      }
+      if (
+        Number.isNaN(payload.dist_crit) ||
+        Number.isNaN(payload.dist_warn) ||
+        payload.dist_crit <= 0 ||
+        payload.dist_warn <= payload.dist_crit
+      ) {
+        el("modalError").textContent = "Critical Distance must be > 0 and lower than Warning Distance.";
+        return;
+      }
+      const res = await fetch("/api/thresholds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const out = await res.json();
+      if (!out.ok) {
+        el("modalError").textContent = out.error || "Could not save thresholds.";
+        return;
+      }
+      gasLatched = false;
+      ackedSignature = null;
+      closeThresholdModal();
+      pollData();
+    });
+
+    window.addEventListener("resize", () => drawChart(lastHistory, currentThresholds));
+
+    // Startup
+    refreshPorts();
+    pollData();
+    setInterval(pollData, 500);
+  </script>
+</body>
+</html>
